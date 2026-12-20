@@ -1,3 +1,3 @@
 interface:
   display_name: "入弧"
-  short_description: "生成豆包图片提示词与圆弧插画，校准构图，设计轻动效并按音乐节拍剪辑"
+  short_description: "为城市、山水、人物与产品设计圆弧构图，生成图片提示词并按音乐节拍剪辑"
