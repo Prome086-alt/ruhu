@@ -1,0 +1,45 @@
+{
+  "city": "示例江城",
+  "tone": "DUSK",
+  "duration": 4,
+  "fps": 25,
+  "width": 1920,
+  "height": 1080,
+  "shots": [
+    {
+      "id": "s01",
+      "name": "江畔落日",
+      "group": "hero",
+      "subject": "the upper arc of a huge vermilion setting sun sinking behind a low reed-covered sandbar on a wide river, fine ripples catching pale amber light, distant blue hills.",
+      "motion": "slow fine ripples on the water surface, a faint wake drifting"
+    },
+    {
+      "id": "s02",
+      "name": "石拱桥",
+      "group": "set01",
+      "subject": "a mossy single-span stone arch bridge over dim green water, weathered grey stonework, low stone parapet, white village houses behind.",
+      "motion": "slow fine ripples on the water surface"
+    },
+    {
+      "id": "s03",
+      "name": "茶垄",
+      "group": "set01",
+      "subject": "concentric curved rows of spring-green tea bushes wrapping a rounded hillside under pale mint fog, a few dew-wet leaves in front.",
+      "motion": "leaves trembling slightly in a light breeze"
+    },
+    {
+      "id": "s04",
+      "name": "瓷碗碗沿",
+      "group": "set01",
+      "subject": "the rim of a blue-and-white porcelain bowl painted with cobalt floral scrolls, wet glaze highlight along the curved lip, deep ink-blue backdrop.",
+      "motion": "a faint glaze glint, dust motes floating in the raking light"
+    },
+    {
+      "id": "s05",
+      "name": "荷叶晨露",
+      "group": "set01",
+      "subject": "the upper dome of a fresh green lotus leaf covered in round dew drops, fine veins radiating from the center, soft pale mist behind.",
+      "motion": "a few drops sliding slowly across the leaf"
+    }
+  ]
+}
