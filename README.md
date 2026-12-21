@@ -8,15 +8,9 @@
 
 [下载入弧 Skill](https://raw.githubusercontent.com/Prome086-alt/ruhu/main/入弧.zip)　[下载 Word 使用说明](https://raw.githubusercontent.com/Prome086-alt/ruhu/main/入弧Skill（通用提示词）.docx)　[查看通用提示词](ruhu/SKILL.md#通用生图提示词)
 
-## 2.1 新增功能
+## 2.1 提示词
 
-- **沿弧字幕**　中英文沿同心弧线排版，根据字幕区亮度选用浅色或深色文字。
-- **整弧质检**　校准前后各检查 101 个位置，输出透明红线、对照图、有效覆盖率与偏差报告。
-- **参考片卡点**　检测参考片硬切，按新片时长和镜数换算，再匹配音乐重音。支持手工锁帧。
-- **超高清合成**　支持横屏 3840×2160 和竖屏 2160×3840 的直接渲染，可设 60 fps。低清输入不会自动增加真实细节。
-- **素材与动态**　逐镜导出来源清单和动作提示词。可用自己的 ComfyUI MiniMax H3 模板离线准备工作流，生成好的视频按镜接入。不附带模型，也不会自动向服务提交任务。
-
-[查看制作说明](ruhu/references/production.md)　[查看 2.1 分镜示例](ruhu/references/production.example.json)
+[首张生图](ruhu/SKILL.md#通用生图提示词) · [系列续图](ruhu/SKILL.md#系列续图提示词) · [图生视频](ruhu/SKILL.md#图生视频提示词) · [局部修正](ruhu/SKILL.md#局部修正提示词)
 
 ## 四种模式
 

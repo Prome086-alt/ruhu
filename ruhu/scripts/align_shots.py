@@ -45,7 +45,7 @@ def detect_arc_apex(rgb: np.ndarray, target_y_frac: float = 0.50) -> dict:
     gy = np.sqrt(gy)
 
     x0, x1 = int(w * 0.28), int(w * 0.72)
-    y0, y1 = max(0,int(h*(target_y_frac-.20))),min(h,int(h*(target_y_frac+.22)))
+    y0, y1 = int(h * 0.30), int(h * 0.72)
 
     xs_pts = []
     ys_pts = []
@@ -222,8 +222,6 @@ def main() -> int:
     ap.add_argument("--spin-frames", type=int, default=45, help="微旋输出帧数（60fps 下默认 45 帧）")
     ap.add_argument("--spin-radius", type=float, default=360.0, help="微旋圆形羽化半径（px，0 表示整幅旋转）")
     ap.add_argument("--apex",type=float,default=.50,help="Target arc height fraction from top")
-    ap.add_argument("--edge",type=float,help="Arc endpoint fraction, defaults to apex + 0.15")
-    ap.add_argument("--overlay",type=Path,help="Write separate transparent red guide PNG")
     args = ap.parse_args()
     if not 0<args.apex<1:ap.error("invalid apex")
 
@@ -240,16 +238,6 @@ def main() -> int:
         raise FileNotFoundError(f"在 {in_dir} 中未找到图片文件")
 
     w, h = args.width, args.height
-    from arc_tools import curve,inspect_arc
-    edge=args.edge if args.edge is not None else args.apex+.15
-    if args.mode=='arc':
-        path=curve(w,h,args.apex,edge)
-        if args.overlay:
-            guide=Image.new('RGBA',(w,h))
-            ImageDraw.Draw(guide).line(list(enumerate(path.tolist())),fill=(255,35,48,230),width=max(2,w//700))
-            args.overlay.parent.mkdir(parents=True,exist_ok=True)
-            guide.save(args.overlay)
-    tw,th=480,round(480*h/w)
     report = {}
     thumbs = []
     flagged = []
@@ -258,8 +246,7 @@ def main() -> int:
         sid = p.stem
         raw_im = Image.open(p).convert("RGB")
         raw_rgb = np.asarray(raw_im)
-        from PIL import ImageOps
-        probe_rgb = np.asarray(ImageOps.fit(raw_im,(w,h),method=Image.Resampling.LANCZOS))
+        probe_rgb = np.asarray(raw_im.resize((w, h), Image.Resampling.LANCZOS))
 
         if args.mode == "arc":
             if sid in overrides:
@@ -269,15 +256,6 @@ def main() -> int:
                 det = detect_arc_apex(probe_rgb, target_y_frac=args.apex)
             dy = (h * args.apex) - det["apex_y"] if det["ok"] else 0.0
             dy = float(np.clip(dy, -h * 0.12, h * 0.12))
-            # Scaling for edge padding also moves off-centre crests. Compensate.
-            shift=dy
-            for _ in range(5):
-                z=1+2*abs(shift)/h
-                if z>1.15:
-                    shift=dy
-                    break
-                shift=dy-(z-1)*(det["apex_y"]-h/2)
-            dy=float(np.clip(shift,-h*.12,h*.12))
             aligned, zoom = warp_isotropic_shift(raw_rgb, w, h, 0.0, dy)
             warn = abs(det["slope_deg"]) > args.max_slope_deg
             if warn:
@@ -313,18 +291,15 @@ def main() -> int:
             if args.spin_out:
                 render_spin_mp4(aligned, Path(args.spin_out) / f"{sid}.mp4", args.spin_frames, 60, args.spin_deg, args.spin_radius)
 
-        if args.mode=="arc":
-            report[sid]["before"]=inspect_arc(probe_rgb,args.apex,edge)
-            report[sid]["after"]=inspect_arc(aligned,args.apex,edge)
-            if report[sid]["after"]["review"]:print(f"[REVIEW] {sid}: check full arc and edge coverage")
         Image.fromarray(aligned).save(out_dir / f"{sid}.png", optimize=True)
 
         if args.sheet:
+            tw, th = 480, 270
             th_im = Image.fromarray(aligned).resize((tw, th), Image.Resampling.LANCZOS)
             dr = ImageDraw.Draw(th_im)
             if args.mode == "arc":
                 ay=round(th*args.apex)
-                dr.line([(i*tw/w,y*th/h) for i,y in enumerate(path)],fill=(255,35,48),width=2)
+                dr.line([(0, ay), (tw, ay)], fill=(0, 255, 255), width=1)
                 dr.line([(tw // 2, ay - 14), (tw // 2, ay + 14)], fill=(255, 0, 220), width=2)
                 lbl = f"{sid} dy={report[sid]['shift_y_px']:+.0f} slp={report[sid]['center_slope_deg']:+.1f}°"
             else:
@@ -339,12 +314,12 @@ def main() -> int:
     rep_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if args.sheet and thumbs:
-        cols = min(4,len(thumbs))
+        cols = 4
         rows = math.ceil(len(thumbs) / cols)
-        sheet = Image.new("RGB", (tw * cols, th * rows), (14, 14, 16))
+        sheet = Image.new("RGB", (480 * cols, 270 * rows), (14, 14, 16))
         for i, im in enumerate(thumbs):
             r, c = divmod(i, cols)
-            sheet.paste(im, (c * tw, r * th))
+            sheet.paste(im, (c * 480, r * 270))
         sp = Path(args.sheet)
         sp.parent.mkdir(parents=True, exist_ok=True)
         sheet.save(sp, quality=92)
