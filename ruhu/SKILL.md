@@ -1,10 +1,18 @@
 ---
 name: ruhu
-description: 入弧 2.0。为城市文旅、自然风光、人物、产品和动画等题材生成圆弧构图提示词、静态图片与卡点短片，支持素材校准、分镜、同心圆匹配和音乐剪辑。
+description: 入弧 2.1。为城市文旅、自然风光、人物、产品和动画等题材生成圆弧构图提示词、静态图片与卡点短片，支持全弧质检、双语沿弧字幕、参考片卡点、本地 ComfyUI 工作流导出和 4K 合成。
 ---
-# 入弧 2.0
+# 入弧 2.1
 
 先判断用户要提示词、静态图片、分析、选题、分镜还是成片。仅做图片时按下方图片模式处理，无需运行视频流程。用户指定的素材、画幅、节拍优先。对参考片逐帧检查切点前后、字幕跨镜、机位和主体运动。不要把所有素材套同一圆形蒙版。
+
+## 2.1 制作流程
+
+需要沿弧排字、全弧偏差检查、参考视频卡点、ComfyUI 或超高清导出时，先读[制作说明](references/production.md)，使用[完整分镜示例](references/production.example.json)。保留用户的镜数、画幅和音乐选择。若有明确 cutFrames 则优先使用，否则按参考片切点分布和当前音乐选拍。无参考片时按配乐选拍。
+
+先检查已有素材。点名真实建筑、景点、产品时记录来源、机位、至少两项识别特征和授权状态。把未核实的内容标为待核，不虚构来源。先做一镜，验证后再批量生成。指定本地 ComfyUI 时优先检查已有工作流，再按镜输出 API 文件。区分导出工作流、实际生成与视频插帧，逐项报告真实完成状态。
+
+沿弧排版用 titleStyle=arc 和 ink=auto，双语用 --language both。红线只做质检，不保留在正式素材。逐镜检查 align_report.json 的 after.review 并复看两端。需要 4K 时用 --uhd 在最终画幅直接合成，确认输入是否达到目标分辨率。
 
 ## 选择模式
 
@@ -56,7 +64,7 @@ blendFrames 是弧下过渡帧数（0 到 24），偏好轻柔时用约 0.1 秒�
 
 1. 写 board.json。示例见 references/shotlist.example.json。增加 aspect（16:9、3:2 或 9:16）、durationSeconds（总长，默认22）、fps、music（相对路径）。每镜唯一 id、name、subject、motion，可选 shape（flat/mid/steep/circle）、src（默认 media/编号.png）、start（视频起秒）、title（默认 name）、camera（默认 locked）。用同画幅素材。
 2. 执行 & $p "$s/board.py" board.json 生成几何底图、prompts.json、shots.json。写实城市横屏 mid 模式可加 --city，按示例分组生成 city-grid.json，duration 为单镜秒数。四宫格只作选景，分割后检查清晰度，必要时单独补拍。脚本不调用外部生图服务，按分镜实际准备素材。
-3. 静帧按模式分目录。执行 & $p "$s/align_shots.py" raw --out aligned --mode arc --sheet check.jpg 。同心圆改 circle，竖屏加 --width 1080 --height 1920，3:2 加 --width 1620 --height 1080 --apex 0.55。自定义时把 --apex 改为实际弧顶比例。自动校准只处理弧顶，两端需对照定位图复核。检查报告和接触表，误检时用 --centers-json 指定坐标，倾斜超过3度优先重做。仅等比例缩放和平移。把选定文件路径写回 board 的 src 后重跑第2步。动态镜头核查首中尾三帧。
+3. 静帧按模式分目录。执行 & $p "$s/align_shots.py" raw --out aligned --mode arc --sheet check.jpg 。同心圆改 circle，竖屏加 --width 1080 --height 1920，3:2 加 --width 1620 --height 1080 --apex 0.55。自定义时把 --apex 改为实际弧顶比例。用 --edge 指定两端比例，--overlay guide.png 输出透明红线。自动校准调整弧顶，整弧偏差由报告和对照图复核。检查报告和接触表，误检时用 --centers-json 指定坐标，倾斜超过3度优先重做。仅等比例缩放和平移。把选定文件路径写回 board 的 src 后重跑第2步。动态镜头核查首中尾三帧。
 4. 执行 & $p "$s/render.py" --shots shots.json --preview --out preview.mp4 ，画幅自动读取分镜文件。核对 timing.json 的 cutFrames 与音乐重音，检查素材覆盖每镜时长，避免尾帧冻结或音乐不足补静音。确认后去掉 --preview 并改输出名，导出1080规格。用 ffprobe 查帧率、时长和音轨，逐帧复查切点与文字裁切。仅测环境时运行 & $p "$s/make_demo.py" --out demo 再渲染 demo/shots.json。
 
 ## 来源

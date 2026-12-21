@@ -20,7 +20,7 @@ locked=style!='classic'
 if a.city and ('apex' in b or 'edge' in b):p.error('city grids use fixed geometry')
 config=None
 if a.city and aspect!='16:9':p.error('city grid requires 16:9')
-shots=[]; prompts=[]; ids=set()
+shots=[]; prompts=[]; ids=set(); materials=[]; videos=[]
 for s in b['shots']:
     k=str(s['id'])
     if k in ids:p.error('duplicate id '+k)
@@ -45,11 +45,27 @@ for s in b['shots']:
         img.save(root/guide)
     geo='center the circle at (50%,50%), diameter 58% of short side' if mode=='circle' else f'place crest at (50%,{top*100:g}%), both edges at {end*100:g}% height from the top, horizontal tangent. Use the real silhouette, no drawn outline or halo'
     prompts.append(dict(id=k,guide=guide,prompt=f"{aspect}, {b.get('style','cinematic natural light')}. {s['subject']} Match guide, {geo}. Locked camera, no lettering. Motion: {s.get('motion','subtle light change')}"))
+    label=s.get('titleStyle',b.get('titleStyle','straight'))
+    if label not in ('straight','arc') or (mode=='circle' and label=='arc'):p.error('invalid titleStyle for shape')
+    ink=s.get('ink',b.get('ink','auto' if label=='arc' else 'light'))
+    if ink not in ('light','dark','auto'):p.error('invalid ink')
+    geom=[top,end] if mode!='circle' else None
     src=s.get('src','media/'+k+'.png')
+    if label=='arc' and s.get('camera','locked')!='locked':p.error('arc captions require a locked camera')
+    clip=s.get('clip')
+    materials.append(dict(id=k,source=src,clip=clip,kind=s.get('kind','待核'),reference=s.get('reference',''),viewpoint=s.get('viewpoint',''),features=s.get('features',[]),rights=s.get('rights','待核')))
+    action=s.get('motion','保持静止')
+    videos.append(dict(id=k,src=src,prompt=f"固定机位，保持构图、弧线和曝光不变。{s['subject']}。只做一个动作：{action}。禁止推拉摇移、字幕和额外闪光。"))
+    if clip:
+        if not (root/clip).is_file():p.error('missing explicit clip: '+clip)
+        src=clip
     video=Path(src).suffix.lower() in ['.mp4','.mov','.mkv','.webm']
-    shots.append(dict(id=k,join=join,outro=s.get('outro',False),title=s.get('title',s.get('name','')),source=dict(type='video' if video else 'image',src=src,**{'from':s.get('start',0)}),motion=s.get('camera','locked')))
+    shots.append(dict(id=k,titleStyle=label,ink=ink,geometry=geom,join=join,outro=s.get('outro',False),title=s.get('title',s.get('name','')),source=dict(type='video' if video else 'image',src=src,**{'from':s.get('start',0)}),motion=s.get('camera','locked')))
 def save(name,data):
     (root/name).write_text(json.dumps(data,ensure_ascii=False,indent=2),'utf8')
 if a.city:subprocess.run([sys.executable,str(Path(__file__).with_name('build_prompts.py')),str(a.board),'-o',str(root/'city-grid.json')],check=True)
 save('prompts.json',prompts)
-save('shots.json',dict(aspect=aspect,arc=config,flow=b.get("flow",style=="dynamic"),transition=style,cutFrames=b.get('cutFrames'),music=b.get('music','music.wav'),durationSeconds=b.get('durationSeconds',22),fps=b.get('fps',60),shots=shots))
+save('prompts_video.json',videos)
+save('materials.generated.json',materials)
+
+save('shots.json',dict(aspect=aspect,referenceVideo=b.get('referenceVideo'),arc=config,flow=b.get("flow",style=="dynamic"),transition=style,cutFrames=b.get('cutFrames'),music=b.get('music','music.wav'),durationSeconds=b.get('durationSeconds',22),fps=b.get('fps',60),shots=shots))

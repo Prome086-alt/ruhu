@@ -77,7 +77,7 @@ def onset_curve(audio: np.ndarray, sr: int = 22050, win: int = 1024, hop: int = 
     bpm=60/period if period else 120
     return env,dt,period,phase,bpm
 
-def assign_cut_frames(count: int, total_frames: int, fps: int, env: np.ndarray, dt: float, period: float, phase: float) -> list[int]:
+def assign_cut_frames(count: int, total_frames: int, fps: int, env: np.ndarray, dt: float, period: float, phase: float, targets=None) -> list[int]:
     """Place hard cuts on nearby score accents with a decelerating end hold."""
     if count < 2 or total_frames < count*4:
         raise ValueError('Need at least two shots and four frames per shot.')
@@ -86,6 +86,7 @@ def assign_cut_frames(count: int, total_frames: int, fps: int, env: np.ndarray, 
     if count > 1: raw[-1]=2.8
     if count > 2: raw[-2]=1.48
     ideal=np.cumsum(raw/raw.sum()*total_frames)[:-1]
+    if targets is not None:ideal=np.asarray(targets,dtype=float)
     accent_times=np.arange(len(env))*dt
     strength=np.interp(np.arange(total_frames)/fps,accent_times,env,left=0,right=0)
     min_gap=max(5,round(.16*fps))
@@ -203,19 +204,32 @@ def render_plan(manifest_path: Path,args: argparse.Namespace) -> dict[str,Any]:
     duration=float(args.duration or data.get('durationSeconds',20))
     if not 3<=duration<=180: raise ValueError('Film duration must be between 3 and 180 seconds.')
     fps=args.fps or int(data.get('fps',FPS_DEFAULT));total=round(duration*fps)
+    if not 1<=fps<=240:raise ValueError("Invalid frame rate")
     from continuity import SIZES
     args.aspect=args.aspect or data.get('aspect','16:9')
     if data.get('arc') and args.aspect!=data.get('aspect'):raise ValueError('Recompile the board for this aspect')
     width,height=SIZES[args.aspect]
+    if args.uhd:
+        if args.preview:raise ValueError('Choose --preview or --uhd')
+        width,height=2*width,2*height
     if args.preview: width,height=width//3,height//3
     public_cache=CACHE;public_cache.mkdir(parents=True,exist_ok=True)
     audio_rel,_,_=materialize(audio_src,public_cache,None,(width,height),None)
     boundaries=data.get('cutFrames')
+    from arc_tools import reference_cuts,choose_ink
+    reference=args.reference or data.get('referenceVideo')
+    detected=None;targets=None
     if boundaries is None:
-        boundaries=assign_cut_frames(len(shots),total,fps,audio,delt,period,phase)
+        if reference:
+            ref_path=Path(args.reference).resolve() if args.reference else manifest_path.parent/reference
+            length,detected=reference_cuts(ref_path,args.scene_threshold)
+            if not detected:raise ValueError('No hard cuts detected. Lower --scene-threshold or omit the reference.')
+            targets=np.interp(np.arange(1,len(shots))/len(shots),np.linspace(0,1,len(detected)+2),[0,*detected,length])/length*total
+        boundaries=assign_cut_frames(len(shots),total,fps,audio,delt,period,phase,targets)
     elif (len(boundaries)!=len(shots)+1 or any(type(n)!=int for n in boundaries)
           or boundaries[0]!=0 or boundaries[-1]!=total or any(a>=b for a,b in zip(boundaries,boundaries[1:]))):
         raise ValueError('cutFrames must contain increasing frame numbers including 0 and the total frame count')
+    if any(b<=a for a,b in zip(boundaries,boundaries[1:])):raise ValueError('Invalid shot spacing')
     plan=[];undersized=[]
     for i,s in enumerate(shots):
         srcinfo=s.get('source',{})
@@ -242,19 +256,25 @@ def render_plan(manifest_path: Path,args: argparse.Namespace) -> dict[str,Any]:
                 if crop:
                     w,h=im.size;x,y,cw,ch=crop;im=im.crop((round(x*w),round(y*h),round((x+cw)*w),round((y+ch)*h)))
                 still=im.convert('RGB')
+        if source_type=='video' and (still.width<width*.70 or still.height<height*.70):
+            undersized.append(f"{s.get('id',i+1)} ({still.width}×{still.height})")
         brightness=image_brightness(still,s.get('title_area'))
         # Optional static analysis override can be used after art direction review.
         contrast=scrim_opacity(brightness)
         title=s.get('title',{})
         if isinstance(title,str):title={'zh':title,'en':title}
-        plan.append({'join':s.get('join',True),'luma':float(still.convert('L').resize((1,1)).getpixel((0,0))),'id':str(s.get('id',i+1)),'from':start,'duration':end-start,'sourceType':source_type,
+        style=s.get('titleStyle','straight')
+        geo=s.get('geometry') or [.5,.65]
+        ink=s.get('ink','light')
+        if ink=='auto':ink=choose_ink(still,width,height,geo,style)
+        plan.append({'ink':ink,'geometry':geo,'titleStyle':style,'join':s.get('join',True),'luma':float(still.convert('L').resize((1,1)).getpixel((0,0))),'id':str(s.get('id',i+1)),'from':start,'duration':end-start,'sourceType':source_type,
           'asset':asset,'videoFrom':round(float(srcinfo.get('from',0))*fps),'titleZh':title.get('zh',''),'titleEn':title.get('en',''),
           'motion':s.get('motion','push-in' if i%2==0 else 'drift-left'),'contrast':contrast,'outro':bool(s.get('outro',False))})
     if undersized:
         short=', '.join(undersized[:8]) + ('…' if len(undersized)>8 else '')
-        print(f"Warning: {len(undersized)} still source(s) are small for {args.aspect}: {short}. Generate native-ratio stills or use --superres.",file=sys.stderr)
+        print(f"Warning: {len(undersized)} source(s) are small for {args.aspect}: {short}. Use higher-resolution sources.",file=sys.stderr)
     return {'flow':data.get('flow',False),'arc':data.get('arc'),'shots':plan,'audio':audio_rel,'width':width,'height':height,'fps':fps,'frames':total,'language':args.language,
-            'analysis':{'estimatedBpm':round(bpm,2),'beatPeriodSeconds':round(period,4),'phaseSeconds':round(phase,4),'cutFrames':boundaries}}
+            'analysis':{'referenceSeconds':detected,'targetFrames':targets.tolist() if targets is not None else None,'inks':[s['ink'] for s in plan],'estimatedBpm':round(bpm,2),'beatPeriodSeconds':round(period,4),'phaseSeconds':round(phase,4),'cutFrames':boundaries}}
 
 def locate_font(family: str, fallback: str) -> str:
     # 1) explicit override, 2) a font dropped into fonts/, 3) fontconfig, 4) common system paths.
@@ -322,6 +342,10 @@ def title_overlay(shot: dict[str,Any], language: str, width: int, height: int) -
     overlay=Image.new('RGBA',(width,height),(0,0,0,0));draw=ImageDraw.Draw(overlay)
     if min(width,height)==360:return title_overlay(shot,language,width*3,height*3).resize((width,height),Image.Resampling.LANCZOS)
     if not shot['titleZh'] and not shot['titleEn']:return overlay
+    if shot.get('titleStyle')=='arc':
+        from arc_tools import caption
+        return caption(shot,language,width,height,font_for,locate_font)
+    scale=min(width,height)/1080
     top=.155 if height>width else .205
     is_final=shot['outro']; top=.185 if height>width and is_final else (.19 if is_final else top)
     title_en=shot['titleEn'];title_zh=shot['titleZh']
@@ -331,24 +355,28 @@ def title_overlay(shot: dict[str,Any], language: str, width: int, height: int) -
     secondary,secondary_cjk=(title_en,False) if language!='en' else (title_zh,True)
     en_size=88 if height>width and is_final else (67 if height>width else (80 if is_final else 57))
     zh_size=80 if height>width and is_final else (61 if height>width else (74 if is_final else 54))
+    zh_size,en_size=round(zh_size*scale),round(en_size*scale)
     primary_size=zh_size if primary_cjk else en_size
     font_path=locate_font('Noto Serif CJK SC','/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc') if primary_cjk else locate_font('Inter','/usr/share/fonts/opentype/inter/Inter-Medium.otf')
     primary_font=font_for(font_path,primary_size,primary_cjk)
     y=round(top*height)
     line_width=round(width*(.054 if height>width else .046))
     center=width//2
-    draw.line((center-line_width//2,y-22,center+line_width//2,y-22),fill=(255,196,119,230),width=2)
-    draw.ellipse((center-3,y-25,center+3,y-19),fill=(255,196,119,235))
-    draw.text((center,y),primary,font=primary_font,fill=(241,246,250,255),anchor='mt',
-              stroke_width=2,stroke_fill=(3,8,17,220))
+    dot_y=y-round(22*scale);dot_r=round(3*scale)
+    draw.line((center-line_width//2,dot_y,center+line_width//2,dot_y),fill=(255,196,119,230),width=round(2*scale))
+    draw.ellipse((center-dot_r,dot_y-dot_r,center+dot_r,dot_y+dot_r),fill=(255,196,119,235))
+    dark=shot.get('ink')=='dark'
+    outline=(245,248,248,195) if dark else (3,8,17,220)
+    draw.text((center,y),primary,font=primary_font,fill=(21,31,39,255) if dark else (241,246,250,255),anchor='mt',
+              stroke_width=round(2*scale),stroke_fill=outline)
     if bilingual:
         secondary_size=zh_size if secondary_cjk else en_size
         second_path=locate_font('Noto Serif CJK SC','/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc') if secondary_cjk else locate_font('Inter','/usr/share/fonts/opentype/inter/Inter-Medium.otf')
         second_font=font_for(second_path,secondary_size,secondary_cjk)
         bbox=draw.textbbox((center,y),primary,font=primary_font,anchor='mt',stroke_width=2)
         sy=bbox[3]+(14 if height>width else 10)
-        draw.text((center,sy),secondary,font=second_font,fill=(212,226,237,255),anchor='mt',
-                  stroke_width=2,stroke_fill=(3,8,17,230))
+        draw.text((center,sy),secondary,font=second_font,fill=(27,39,49,255) if dark else (212,226,237,255),anchor='mt',
+                  stroke_width=round(2*scale),stroke_fill=outline)
     return overlay
 
 def cover_frame(source: Image.Image, width: int, height: int, zoom: float, pan_x: float) -> np.ndarray:
@@ -401,7 +429,13 @@ def render_mp4(plan: dict[str,Any], output: Path, crf: int=18) -> None:
             a,b=(.20,.50) if height>width else (.24,.60)
             ramp=np.clip((y-a)/(b-a),0,1);fade=1-ramp*ramp*(3-2*ramp)
             alpha=(scrim*fade)[:,None,None]
+            cache=None
+            locked=still and shot['motion']=='locked'
+            fixed=cover_frame(base,width,height,1,0) if locked else None
             for local in range(shot['duration']):
+                if cache is not None:
+                    encoder.stdin.write(cache)
+                    continue
                 progress=local/max(1,shot['duration']-1)
                 if shot['motion']=='drift-left':direction=-1
                 elif shot['motion']=='drift-right':direction=1
@@ -410,15 +444,17 @@ def render_mp4(plan: dict[str,Any], output: Path, crf: int=18) -> None:
                     zoom=(1.035+(.095 if height>width else .072)*progress) if height>width else 1.018+.072*progress
                     pan=direction*(progress-.5)*.12
                     if shot['motion']=='locked':zoom,pan=1,0
-                    frame=cover_frame(base,width,height,zoom,pan)
+                    frame=fixed.copy() if locked else cover_frame(base,width,height,zoom,pan)
                 else:
                     last_video_frame=cv2.cvtColor(reader.read(local),cv2.COLOR_BGR2RGB)
                     frame=cover_frame(Image.fromarray(last_video_frame),width,height,1,0)
                 frame*=vignette
-                if not arc or has_title:frame*=1-alpha
+                if shot['titleStyle']=='straight' and shot['ink']=='light' and (not arc or has_title):frame*=1-alpha
                 if arc:arc.apply(frame,shot,local)
-                frame=frame*(1-title_alpha)+title_rgb*title_alpha
-                encoder.stdin.write(np.clip(frame,0,255).astype(np.uint8)[:,:,::-1].tobytes())
+                if has_title:frame=frame*(1-title_alpha)+title_rgb*title_alpha
+                packet=cv2.cvtColor(np.clip(frame,0,255).astype(np.uint8),cv2.COLOR_RGB2BGR).tobytes()
+                encoder.stdin.write(packet)
+                if locked and not arc:cache=packet
             if capture is not None:capture.release()
             if base is not None:base.close()
             scene_start+=shot['duration']
@@ -443,6 +479,9 @@ def main() -> int:
     p.add_argument('--superres',help='Optional realesrgan-ncnn-vulkan executable; crops contact sheets before upscaling.')
     p.add_argument('--crf',type=int,default=18,help='H.264 CRF; lower is larger/higher quality (default 18).')
     p.add_argument('--dry-run',action='store_true',help='Analyze beats and validate all sources without rendering.')
+    p.add_argument('--reference',help='Reference video; normalized cuts guide beat selection')
+    p.add_argument('--scene-threshold',type=float,default=.24)
+    p.add_argument('--uhd',action='store_true',help='Render directly at twice the base canvas dimensions')
     p.add_argument('--preview',action='store_true')
     args=p.parse_args()
     global CACHE
@@ -456,6 +495,7 @@ def main() -> int:
         print(f"Audio grid ≈ {plan['analysis']['estimatedBpm']:.1f} BPM; {len(plan['analysis']['cutFrames'])-2} beat-aware cuts; {plan['frames']/plan['fps']:.2f}s; {args.aspect}; {args.language}.")
         if args.dry_run:return 0
         default_out=manifest.parent/'outputs'/f"{manifest.parent.name}-{args.language}-{args.aspect.replace(':','x')}.mp4"
+        if args.uhd:default_out=default_out.with_name(default_out.stem+'-uhd.mp4')
         output=Path(args.out).expanduser().resolve() if args.out else default_out.resolve()
         output.parent.mkdir(parents=True,exist_ok=True)
         print('Rendering:',output)

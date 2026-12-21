@@ -1,0 +1,60 @@
+{
+  "aspect": "16:9",
+  "transition": "soft",
+  "fps": 60,
+  "durationSeconds": 6,
+  "titleStyle": "arc",
+  "ink": "auto",
+  "light": 0.4,
+  "blendFrames": 6,
+  "apex": 0.5,
+  "edge": 0.65,
+  "music": "music.wav",
+  "shots": [
+    {
+      "id": "01",
+      "src": "raw/01.png",
+      "title": {
+        "zh": "晨桥",
+        "en": "Morning Bridge"
+      },
+      "subject": "石拱桥桥面上沿，清晨侧视",
+      "motion": "水面泛起细波",
+      "kind": "待核",
+      "reference": "",
+      "features": [],
+      "viewpoint": "",
+      "rights": "待核"
+    },
+    {
+      "id": "02",
+      "src": "raw/02.png",
+      "title": {
+        "zh": "茶山",
+        "en": "Tea Hills"
+      },
+      "subject": "薄雾中的茶山脊线",
+      "motion": "远山薄雾向右轻移",
+      "kind": "待核",
+      "reference": "",
+      "features": [],
+      "viewpoint": "",
+      "rights": "待核"
+    },
+    {
+      "id": "03",
+      "src": "raw/03.png",
+      "title": {
+        "zh": "茶盏",
+        "en": "A Cup of Tea"
+      },
+      "subject": "陶瓷茶杯口后沿特写",
+      "motion": "杯口上方热气缓慢升起",
+      "kind": "待核",
+      "reference": "",
+      "features": [],
+      "viewpoint": "",
+      "rights": "待核"
+    }
+  ]
+}
