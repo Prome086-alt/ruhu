@@ -221,7 +221,9 @@ def main() -> int:
     ap.add_argument("--spin-deg", type=float, default=24.0, help="微旋角速度（度/秒，默认 24）")
     ap.add_argument("--spin-frames", type=int, default=45, help="微旋输出帧数（60fps 下默认 45 帧）")
     ap.add_argument("--spin-radius", type=float, default=360.0, help="微旋圆形羽化半径（px，0 表示整幅旋转）")
+    ap.add_argument("--apex",type=float,default=.50,help="Target arc height fraction from top")
     args = ap.parse_args()
+    if not 0<args.apex<1:ap.error("invalid apex")
 
     in_dir = Path(args.input_dir)
     out_dir = Path(args.out)
@@ -251,8 +253,8 @@ def main() -> int:
                 apex_y = float(overrides[sid][1])
                 det = {"ok": True, "apex_y": apex_y, "slope_deg": 0.0, "confidence": 1.0}
             else:
-                det = detect_arc_apex(probe_rgb, target_y_frac=0.50)
-            dy = (h * 0.50) - det["apex_y"] if det["ok"] else 0.0
+                det = detect_arc_apex(probe_rgb, target_y_frac=args.apex)
+            dy = (h * args.apex) - det["apex_y"] if det["ok"] else 0.0
             dy = float(np.clip(dy, -h * 0.12, h * 0.12))
             aligned, zoom = warp_isotropic_shift(raw_rgb, w, h, 0.0, dy)
             warn = abs(det["slope_deg"]) > args.max_slope_deg
@@ -296,9 +298,9 @@ def main() -> int:
             th_im = Image.fromarray(aligned).resize((tw, th), Image.Resampling.LANCZOS)
             dr = ImageDraw.Draw(th_im)
             if args.mode == "arc":
-                # Draw horizontal tangent line at y=50% + center cross
-                dr.line([(0, th // 2), (tw, th // 2)], fill=(0, 255, 255), width=1)
-                dr.line([(tw // 2, th // 2 - 14), (tw // 2, th // 2 + 14)], fill=(255, 0, 220), width=2)
+                ay=round(th*args.apex)
+                dr.line([(0, ay), (tw, ay)], fill=(0, 255, 255), width=1)
+                dr.line([(tw // 2, ay - 14), (tw // 2, ay + 14)], fill=(255, 0, 220), width=2)
                 lbl = f"{sid} dy={report[sid]['shift_y_px']:+.0f} slp={report[sid]['center_slope_deg']:+.1f}°"
             else:
                 dr.line([(tw // 2 - 22, th // 2), (tw // 2 + 22, th // 2)], fill=(0, 255, 255), width=1)

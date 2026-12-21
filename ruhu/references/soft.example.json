@@ -1,0 +1,41 @@
+{
+  "aspect": "3:2",
+  "transition": "soft",
+  "apex": 0.55,
+  "edge": 0.7,
+  "blendFrames": 6,
+  "light": 0.45,
+  "flow": false,
+  "fps": 60,
+  "durationSeconds": 6,
+  "music": "music.wav",
+  "cutFrames": [
+    0,
+    120,
+    210,
+    360
+  ],
+  "shots": [
+    {
+      "id": "1",
+      "name": "晨桥",
+      "subject": "晨雾中横贯画面的石桥上沿",
+      "motion": "水面微波",
+      "title": ""
+    },
+    {
+      "id": "2",
+      "name": "茶山",
+      "subject": "相同位置的茶山脊线",
+      "motion": "薄雾掠过",
+      "title": ""
+    },
+    {
+      "id": "3",
+      "name": "茶盏",
+      "subject": "近景茶杯口后沿",
+      "motion": "茶雾升起",
+      "title": ""
+    }
+  ]
+}

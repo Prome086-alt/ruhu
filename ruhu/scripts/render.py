@@ -203,12 +203,19 @@ def render_plan(manifest_path: Path,args: argparse.Namespace) -> dict[str,Any]:
     duration=float(args.duration or data.get('durationSeconds',20))
     if not 3<=duration<=180: raise ValueError('Film duration must be between 3 and 180 seconds.')
     fps=args.fps or int(data.get('fps',FPS_DEFAULT));total=round(duration*fps)
-    if args.aspect=='16:9':width,height=1920,1080
-    else:width,height=1080,1920
+    from continuity import SIZES
+    args.aspect=args.aspect or data.get('aspect','16:9')
+    if data.get('arc') and args.aspect!=data.get('aspect'):raise ValueError('Recompile the board for this aspect')
+    width,height=SIZES[args.aspect]
     if args.preview: width,height=width//3,height//3
     public_cache=CACHE;public_cache.mkdir(parents=True,exist_ok=True)
     audio_rel,_,_=materialize(audio_src,public_cache,None,(width,height),None)
-    boundaries=assign_cut_frames(len(shots),total,fps,audio,delt,period,phase)
+    boundaries=data.get('cutFrames')
+    if boundaries is None:
+        boundaries=assign_cut_frames(len(shots),total,fps,audio,delt,period,phase)
+    elif (len(boundaries)!=len(shots)+1 or any(type(n)!=int for n in boundaries)
+          or boundaries[0]!=0 or boundaries[-1]!=total or any(a>=b for a,b in zip(boundaries,boundaries[1:]))):
+        raise ValueError('cutFrames must contain increasing frame numbers including 0 and the total frame count')
     plan=[];undersized=[]
     for i,s in enumerate(shots):
         srcinfo=s.get('source',{})
@@ -240,13 +247,13 @@ def render_plan(manifest_path: Path,args: argparse.Namespace) -> dict[str,Any]:
         contrast=scrim_opacity(brightness)
         title=s.get('title',{})
         if isinstance(title,str):title={'zh':title,'en':title}
-        plan.append({'id':str(s.get('id',i+1)),'from':start,'duration':end-start,'sourceType':source_type,
+        plan.append({'join':s.get('join',True),'luma':float(still.convert('L').resize((1,1)).getpixel((0,0))),'id':str(s.get('id',i+1)),'from':start,'duration':end-start,'sourceType':source_type,
           'asset':asset,'videoFrom':round(float(srcinfo.get('from',0))*fps),'titleZh':title.get('zh',''),'titleEn':title.get('en',''),
           'motion':s.get('motion','push-in' if i%2==0 else 'drift-left'),'contrast':contrast,'outro':bool(s.get('outro',False))})
     if undersized:
         short=', '.join(undersized[:8]) + ('…' if len(undersized)>8 else '')
         print(f"Warning: {len(undersized)} still source(s) are small for {args.aspect}: {short}. Generate native-ratio stills or use --superres.",file=sys.stderr)
-    return {'shots':plan,'audio':audio_rel,'width':width,'height':height,'fps':fps,'frames':total,'language':args.language,
+    return {'flow':data.get('flow',False),'arc':data.get('arc'),'shots':plan,'audio':audio_rel,'width':width,'height':height,'fps':fps,'frames':total,'language':args.language,
             'analysis':{'estimatedBpm':round(bpm,2),'beatPeriodSeconds':round(period,4),'phaseSeconds':round(phase,4),'cutFrames':boundaries}}
 
 def locate_font(family: str, fallback: str) -> str:
@@ -371,20 +378,23 @@ def render_mp4(plan: dict[str,Any], output: Path, crf: int=18) -> None:
     yy,xx=np.mgrid[0:height,0:width].astype(np.float32)
     radius=np.sqrt(((xx-width/2)/(width*.72))**2+((yy-height/2)/(height*.78))**2)
     vignette=np.clip(1-.22*np.clip((radius-.42)/.75,0,1)**2, .76,1)[...,None]
+    from continuity import Continuity,MotionReader
+    arc=Continuity(plan) if plan.get('arc') else None
     scene_start=0
     try:
         for shot in plan['shots']:
             still=shot['sourceType']=='image'
             if still:
                 base=Image.open(shot['asset']).convert('RGB')
-                capture=None;last_video_frame=None
+                capture=None
             else:
-                read_index=0;base=None;capture=cv2.VideoCapture(shot['asset'])
+                base=None;capture=cv2.VideoCapture(shot['asset'])
                 if not capture.isOpened():raise RuntimeError(f"Could not decode video source {shot['asset']}")
                 capture.set(cv2.CAP_PROP_POS_MSEC,shot['videoFrom']/fps*1000)
-                last_video_frame=None
+                reader=MotionReader(capture,shot,fps,plan['flow'])
             overlay=np.asarray(title_overlay(shot,plan['language'],width,height),dtype=np.float32)
             title_rgb=overlay[:,:,:3];title_alpha=overlay[:,:,3:4]/255
+            has_title=bool(title_alpha.max())
             scrim=np.clip(shot['contrast'],.18,.86)
             y=np.arange(height,dtype=np.float32)/height
             # Smoothstep falloff: full backing behind the title, no visible edge on flat colour fields.
@@ -402,19 +412,11 @@ def render_mp4(plan: dict[str,Any], output: Path, crf: int=18) -> None:
                     if shot['motion']=='locked':zoom,pan=1,0
                     frame=cover_frame(base,width,height,zoom,pan)
                 else:
-                    target=int(local*(capture.get(cv2.CAP_PROP_FPS) or fps)/fps)
-                    ok=False
-                    while read_index<=target:
-                        ok,bgr=capture.read()
-                        read_index+=1
-                        if not ok:break
-                    if ok:
-                        last_video_frame=cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)
-                    elif last_video_frame is None:
-                        raise RuntimeError(f"Video source ended before shot {shot['id']}.")
+                    last_video_frame=cv2.cvtColor(reader.read(local),cv2.COLOR_BGR2RGB)
                     frame=cover_frame(Image.fromarray(last_video_frame),width,height,1,0)
                 frame*=vignette
-                frame*=1-alpha
+                if not arc or has_title:frame*=1-alpha
+                if arc:arc.apply(frame,shot,local)
                 frame=frame*(1-title_alpha)+title_rgb*title_alpha
                 encoder.stdin.write(np.clip(frame,0,255).astype(np.uint8)[:,:,::-1].tobytes())
             if capture is not None:capture.release()
@@ -433,7 +435,7 @@ def render_mp4(plan: dict[str,Any], output: Path, crf: int=18) -> None:
 def main() -> int:
     p=argparse.ArgumentParser(description='Beat-sync, animate and render an arc-motif film.')
     p.add_argument('--shots',default=str(ROOT/'examples'/'demo'/'shots.json'),help='Path to a shot-list JSON file (default: the code-generated demo; run scripts/make_demo.py first).')
-    p.add_argument('--aspect',choices=['16:9','9:16'],default='16:9')
+    p.add_argument('--aspect',choices=['16:9','9:16','3:2'],default=None)
     p.add_argument('--language',choices=['zh','en','both'],default='zh')
     p.add_argument('--duration',type=float,help='3–180 seconds; defaults to the manifest.')
     p.add_argument('--fps',type=int,default=0)
