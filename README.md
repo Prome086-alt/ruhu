@@ -10,7 +10,7 @@
 
 ## 2.1 提示词
 
-[首张生图](ruhu/SKILL.md#通用生图提示词) · [系列续图](ruhu/SKILL.md#系列续图提示词) · [图生视频](ruhu/SKILL.md#图生视频提示词) · [局部修正](ruhu/SKILL.md#局部修正提示词)
+[首张生图](ruhu/SKILL.md#通用生图提示词) · [系列续图](ruhu/SKILL.md#系列续图提示词) · [图生视频（反重力 / 即梦）](ruhu/SKILL.md#图生视频提示词) · [局部修正](ruhu/SKILL.md#局部修正提示词)
 
 ## 四种模式
 
